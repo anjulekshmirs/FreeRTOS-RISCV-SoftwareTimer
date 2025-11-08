@@ -1,49 +1,51 @@
 #include <stdio.h>
-#include <stdlib.h>     // for rand()
 #include "FreeRTOS.h"
 #include "task.h"
-#include "event_groups.h"
+#include "timers.h"
 /*------------------------------------------------------------------------------------------
  * Macro definitions
- Define the event bits for sensor
  -------------------------------------------------------------------------------------------*/
-#define SENSOR1_BIT      (1<<0)
-#define SENSOR2_BIT      (1<<1)
-#define SENSOR4_BIT      (1<<2)
+#define HEARTBEAT_PERIOD_MS     1000
 
 /*------------------------------------------------------------------------------------------
  * Global definitions
- Event group handle
+ 
  -------------------------------------------------------------------------------------------*/
-static EventGroupHandle_t xSensorEventGroup;
+static TimerHandle_t xHeartBeatTimer=NULL;
+
+static volatile uint32_t ulIdleCycleCount=0;
 
 /*------------------------------------------------------------------------------------------
  * Function Prototypes
  -------------------------------------------------------------------------------------------*/
-static void vSensorTask(void *pvParameters);
-static void vControllerTask(void *pvParameters);
+static void vHeartbeatCallback(TimerHandle_t xTimer);
+void vApplicationIdleHook(void);
 
 /*------------------------------------------------------------------------------------------
  * Main Application Function
  -------------------------------------------------------------------------------------------*/
 void main_blinky(void)
 {
-    /*create an event group*/
-    xSensorEventGroup=xEventGroupCreate();
-    if (xSensorEventGroup == NULL)
+    printf("FreeRTOS Software Timer + Idle Hook Demo Started\n");
+
+    /*create a software timer*/
+    xHeartBeatTimer=xTimerCreate(
+        "HeartBeatTimer",
+        pdMS_TO_TICKS(HEARTBEAT_PERIOD_MS),
+        pdTRUE,
+        (void*)0,
+        vHeartbeatCallback);
+    if (xHeartBeatTimer == NULL)
     {
-        printf("SensorEventGroup create failed\r\n");
+        printf("Software Timer create failed\r\n");
         for (;;);
     }
-
-
-    /* Create Sensor Task */
-    xTaskCreate(vSensorTask, "Sensor1", configMINIMAL_STACK_SIZE, (void*)SENSOR1_BIT, 1, NULL);
-    xTaskCreate(vSensorTask, "Sensor2", configMINIMAL_STACK_SIZE, (void*)SENSOR2_BIT, 1, NULL);
-    xTaskCreate(vSensorTask, "Sensor4", configMINIMAL_STACK_SIZE, (void*)SENSOR4_BIT, 1, NULL);
- 
-    /* Create Controller Task */
-    xTaskCreate(vControllerTask, "Controller", configMINIMAL_STACK_SIZE * 2, NULL, 2, NULL);
+    /*Start the timer*/
+    if(xTimerStart(xHeartBeatTimer,0)!=pdPASS)
+    {
+        printf("Failed to start heartbeat timer\n");
+        for (;;);
+    }
 
     /* Start scheduler */
     vTaskStartScheduler();
@@ -53,39 +55,24 @@ void main_blinky(void)
 
 
 /*------------------------------------------------------------------------------------------
- * Sensor Task
+ * Timer Callback Function
  -------------------------------------------------------------------------------------------*/
-static void vSensorTask(void *pvParameters)
+static void vHeartbeatCallback(TimerHandle_t xTimer)
 {
-    EventBits_t sensor_bits=(EventBits_t)pvParameters;
-    const TickType_t xDelay=pdMS_TO_TICKS(1000+(rand()%1000));
-
-    while (1)
-    {
-        vTaskDelay(xDelay); // delay
-        printf("Sensor %u: Data ready\n",sensor_bits);
-        xEventGroupSetBits(xSensorEventGroup,sensor_bits);
-    }
+    static int toggle=0;
+    toggle=!toggle;
+    printf("HeartBeat: %s \n",toggle?"ON":"OFF");
 }
 
 /*------------------------------------------------------------------------------------------
- * Controller Task
+ * Idle Hook Function
  -------------------------------------------------------------------------------------------*/
-static void vControllerTask(void *pvParameters)
+void vApplicationIdleHook(void)
 {
-    const EventBits_t xAllSensors = SENSOR1_BIT | SENSOR2_BIT | SENSOR4_BIT;
-
-
-    while (1)
+    /* Called every time the scheduler has no ready tasks */
+    ulIdleCycleCount++;
+    if ((ulIdleCycleCount % 1000000UL) == 0)
     {
-        printf("\nController waiting for all sensors...\n");
-        xEventGroupWaitBits(
-            xSensorEventGroup,
-            xAllSensors,
-            pdTRUE,// clear on exit
-            pdTRUE,// wait for all bits
-            portMAX_DELAY);
-        printf("All Sensors are ready. Processing data ....\n");
-        vTaskDelay(pdMS_TO_TICKS(500));
-    }
+        printf("CPU Idle cycles: %u\n", (unsigned int)ulIdleCycleCount);
+    }    
 }
