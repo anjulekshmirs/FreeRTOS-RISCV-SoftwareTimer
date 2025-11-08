@@ -1,0 +1,18 @@
+# Build / output
+build/
+build/gcc/output/
+*.o
+*.d
+*.elf
+*.bin
+*.map
+*.log
+
+# IDE stuff
+.vscode/
+.settings/
+.metadata/
+
+# temporary
+*.swp
+*~
